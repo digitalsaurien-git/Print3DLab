@@ -3,6 +3,7 @@ import type { AI3DGenerationRequest, AI3DGenerationResult, AI3DProvider } from "
 function baseResult(request: AI3DGenerationRequest): Omit<AI3DGenerationResult, "status" | "diagnostic"> {
   return {
     provider: "local_mock",
+    analysis: null,
     recommendations: [
       "Preparer une image avec silhouette transparente, contours nets et fond peu texture.",
       "Separer idealement le sujet principal, le texte et les contours avant une future generation IA.",

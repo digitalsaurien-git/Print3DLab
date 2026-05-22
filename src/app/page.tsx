@@ -8,6 +8,7 @@ import { Preview3D } from "@/components/Preview3D";
 import { createPrintRecommendation } from "@/lib/printRecommendations";
 import { imageToHeightField, loadImageBitmap } from "@/lib/imageProcessing";
 import { createStlBlob, heightFieldToStl } from "@/lib/stlExport";
+import type { AI3DImageAnalysis } from "@/lib/ai3d/types";
 import type { ConversionSettings as ConversionSettingsType, HeightField, PrintJob } from "@/lib/types";
 
 const defaultSettings: ConversionSettingsType = {
@@ -47,7 +48,15 @@ const defaultSettings: ConversionSettingsType = {
   minimumDetailSize: "medium",
   smoothingPasses: 0,
   flipReliefVertically: false,
-  reliefDetail: "high"
+  reliefDetail: "high",
+  compositeTopText: "Sauriana",
+  compositeBottomText: "behavior & more",
+  compositeTextSizeMm: 6,
+  compositeTextReliefDepthMm: 1.8,
+  compositeTopTextRadiusPercent: 72,
+  compositeBottomTextRadiusPercent: 72,
+  compositeSmoothBackground: true,
+  compositeUseCenterImage: true
 };
 
 export default function Home() {
@@ -61,6 +70,7 @@ export default function Home() {
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [generatedFileName, setGeneratedFileName] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  const [appliedAISummary, setAppliedAISummary] = useState<string[] | null>(null);
 
   useEffect(() => {
     return () => {
@@ -84,6 +94,7 @@ export default function Home() {
     setHeightField(null);
     setGeneratedFileName(null);
     setJobId(null);
+    setAppliedAISummary(null);
     clearDownload();
   }
 
@@ -131,6 +142,51 @@ export default function Home() {
     setDownloadUrl(null);
   }
 
+  function applyAIRecommendations(analysis: AI3DImageAnalysis) {
+    const hasFDMTextRisk = analysis.hasText && (analysis.textRiskForFDM === "medium" || analysis.textRiskForFDM === "high");
+    const recommendedDiameter = Number.isFinite(analysis.recommendedDiameterMm) ? analysis.recommendedDiameterMm : settings.keychainDiameterMm;
+    const recommendedBase = Number.isFinite(analysis.recommendedBaseThicknessMm) ? analysis.recommendedBaseThicknessMm : settings.keychainBaseThicknessMm;
+    const recommendedRelief = Number.isFinite(analysis.recommendedReliefDepthMm) ? analysis.recommendedReliefDepthMm : settings.reliefDepthMm;
+    const guardedDiameter = Math.max(hasFDMTextRisk ? 65 : 20, Math.min(160, recommendedDiameter));
+    const guardedBase = Math.max(2.5, Math.min(6, recommendedBase));
+    const guardedRelief = Math.max(0.2, Math.min(4, recommendedRelief));
+    const isRoundKeychain = analysis.recommendedMode === "round_keychain";
+    const nextReliefStyle = analysis.recommendedReliefStyle === "antique_medal" ? "antique_medal" : "progressive";
+
+    setSettings((current) => ({
+      ...current,
+      conversionMode: isRoundKeychain ? "round_keychain" : current.conversionMode,
+      targetWidthMm: guardedDiameter,
+      keychainDiameterMm: guardedDiameter,
+      keychainBaseThicknessMm: guardedBase,
+      reliefDepthMm: guardedRelief,
+      maxHeightMm: guardedBase + guardedRelief,
+      useImageContour: isRoundKeychain ? true : analysis.useImageContour,
+      reliefStyle: nextReliefStyle,
+      smoothBackground: analysis.smoothBackground,
+      noiseCleanup: analysis.noiseCleanup,
+      minimumDetailSize: analysis.minimumDetailSize,
+      reliefDetail: "high",
+      smoothingPasses: analysis.smoothBackground ? Math.min(current.smoothingPasses, 1) : current.smoothingPasses
+    }));
+
+    setGenerationError(null);
+    setStatus("idle");
+    setHeightField(null);
+    setGeneratedFileName(null);
+    setJobId(null);
+    clearDownload();
+    setAppliedAISummary([
+      `Mode local : ${isRoundKeychain ? "porte-cles rond / medaillon" : "conserve, recommandation IA : " + analysis.recommendedMode}.`,
+      `Diametre applique : ${guardedDiameter} mm${hasFDMTextRisk ? " (minimum 65 mm car texte avec risque FDM)" : ""}.`,
+      `Epaisseur de base appliquee : ${guardedBase} mm.`,
+      `Relief maximum applique : ${guardedRelief} mm.`,
+      `Style de relief : ${nextReliefStyle}.`,
+      `Contour image : ${isRoundKeychain || analysis.useImageContour ? "active" : "desactive"}.`,
+      `Nettoyage : ${analysis.noiseCleanup}, taille minimale des details : ${analysis.minimumDetailSize}.`
+    ]);
+  }
+
   return (
     <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       <header className="mb-6 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
@@ -144,7 +200,7 @@ export default function Home() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
         <div className="space-y-6">
           <ImageUploader imageUrl={imageUrl} fileName={sourceFile?.name ?? null} error={fileError} onFileAccepted={handleFileAccepted} onError={handleFileError} />
-          <AIExperimentalPanel sourceFile={sourceFile} />
+          <AIExperimentalPanel sourceFile={sourceFile} appliedSummary={appliedAISummary} onApplyRecommendations={applyAIRecommendations} />
           <ConversionSettings settings={settings} disabled={!sourceFile || status === "processing"} onChange={setSettings} />
 
           <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">

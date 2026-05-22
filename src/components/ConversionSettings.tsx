@@ -12,7 +12,8 @@ const modes: Array<{ value: ConversionMode; label: string; description: string }
   { value: "relief", label: "Relief", description: "Niveaux de gris transformes en hauteurs simples." },
   { value: "logo_plate", label: "Plaque logo", description: "Base plate avec zones contrastees extrudees." },
   { value: "lithophane", label: "Lithophane", description: "Epaisseur variable selon la luminosite." },
-  { value: "round_keychain", label: "Porte-cles rond / medaillon", description: "Base circulaire avec rebord, trou simple et relief simplifie." }
+  { value: "round_keychain", label: "Porte-cles rond / medaillon", description: "Base circulaire avec rebord, trou simple et relief simplifie." },
+  { value: "composite_medallion", label: "Medaillon compose", description: "Base propre, texte reconstruit et image centrale simplifiee." }
 ];
 
 const holePositions = [
@@ -84,16 +85,16 @@ export function ConversionSettings({ settings, disabled = false, onChange }: Con
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <NumberField
-          label={settings.conversionMode === "round_keychain" ? "Diametre du medaillon (mm)" : "Largeur cible (mm)"}
+          label={settings.conversionMode === "round_keychain" || settings.conversionMode === "composite_medallion" ? "Diametre du medaillon (mm)" : "Largeur cible (mm)"}
           min={20}
           max={160}
-          value={settings.conversionMode === "round_keychain" ? settings.keychainDiameterMm : settings.targetWidthMm}
+          value={settings.conversionMode === "round_keychain" || settings.conversionMode === "composite_medallion" ? settings.keychainDiameterMm : settings.targetWidthMm}
           disabled={disabled}
           onChange={(value) =>
-            patchSettings(settings.conversionMode === "round_keychain" ? { keychainDiameterMm: value, targetWidthMm: value } : { targetWidthMm: value })
+            patchSettings(settings.conversionMode === "round_keychain" || settings.conversionMode === "composite_medallion" ? { keychainDiameterMm: value, targetWidthMm: value } : { targetWidthMm: value })
           }
         />
-        {settings.conversionMode === "round_keychain" ? (
+        {settings.conversionMode === "round_keychain" || settings.conversionMode === "composite_medallion" ? (
           <NumberField
             label="Epaisseur de base (mm)"
             min={1}
@@ -115,17 +116,45 @@ export function ConversionSettings({ settings, disabled = false, onChange }: Con
           />
         )}
         <NumberField
-          label={settings.conversionMode === "round_keychain" ? "Relief maximum (mm)" : "Profondeur de relief (mm)"}
+          label={settings.conversionMode === "round_keychain" || settings.conversionMode === "composite_medallion" ? "Relief maximum (mm)" : "Profondeur de relief (mm)"}
           min={0.2}
           max={8}
           step={0.2}
           value={settings.reliefDepthMm}
           disabled={disabled}
           onChange={(reliefDepthMm) =>
-            patchSettings(settings.conversionMode === "round_keychain" ? { reliefDepthMm, maxHeightMm: settings.keychainBaseThicknessMm + reliefDepthMm } : { reliefDepthMm })
+            patchSettings(settings.conversionMode === "round_keychain" || settings.conversionMode === "composite_medallion" ? { reliefDepthMm, maxHeightMm: settings.keychainBaseThicknessMm + reliefDepthMm } : { reliefDepthMm })
           }
         />
       </div>
+
+      {settings.conversionMode === "composite_medallion" ? (
+        <div className="mt-5 rounded-md border border-slate-200 bg-panel p-4">
+          <h3 className="text-sm font-semibold text-ink">Options medaillon compose</h3>
+          <p className="mt-2 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+            Le texte est reconstruit localement en relief propre. L&apos;image importee sert uniquement au motif central simplifie.
+          </p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <TextField label="Texte haut" value={settings.compositeTopText} disabled={disabled} onChange={(compositeTopText) => patchSettings({ compositeTopText })} />
+            <TextField label="Texte bas" value={settings.compositeBottomText} disabled={disabled} onChange={(compositeBottomText) => patchSettings({ compositeBottomText })} />
+            <NumberField label="Taille du texte (mm)" min={3} max={12} step={0.5} value={settings.compositeTextSizeMm} disabled={disabled} onChange={(compositeTextSizeMm) => patchSettings({ compositeTextSizeMm })} />
+            <NumberField label="Relief texte (mm)" min={0.5} max={3} step={0.1} value={settings.compositeTextReliefDepthMm} disabled={disabled} onChange={(compositeTextReliefDepthMm) => patchSettings({ compositeTextReliefDepthMm })} />
+            <NumberField label="Position texte haut (%)" min={55} max={90} step={1} value={settings.compositeTopTextRadiusPercent} disabled={disabled} onChange={(compositeTopTextRadiusPercent) => patchSettings({ compositeTopTextRadiusPercent })} />
+            <NumberField label="Position texte bas (%)" min={55} max={90} step={1} value={settings.compositeBottomTextRadiusPercent} disabled={disabled} onChange={(compositeBottomTextRadiusPercent) => patchSettings({ compositeBottomTextRadiusPercent })} />
+          </div>
+          <label className="mt-4 flex items-center gap-3 rounded-md border border-slate-200 bg-white p-3 text-sm">
+            <input type="checkbox" checked={settings.compositeSmoothBackground} disabled={disabled} onChange={(event) => patchSettings({ compositeSmoothBackground: event.target.checked })} />
+            <span>Fond lisse</span>
+          </label>
+          <label className="mt-4 flex items-center gap-3 rounded-md border border-slate-200 bg-white p-3 text-sm">
+            <input type="checkbox" checked={settings.compositeUseCenterImage} disabled={disabled} onChange={(event) => patchSettings({ compositeUseCenterImage: event.target.checked })} />
+            <span>Utiliser l&apos;image centrale simplifiee</span>
+          </label>
+          <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            V2.4 pragmatique : le texte canvas est plus propre que le texte extrait de l&apos;image, mais ce n&apos;est pas une typographie vectorielle 3D professionnelle.
+          </p>
+        </div>
+      ) : null}
 
       {settings.conversionMode === "round_keychain" ? (
         <div className="mt-5 rounded-md border border-slate-200 bg-panel p-4">
@@ -463,6 +492,31 @@ function SelectField<T extends string>({
           </option>
         ))}
       </select>
+    </label>
+  );
+}
+
+function TextField({
+  label,
+  value,
+  disabled,
+  onChange
+}: {
+  label: string;
+  value: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block text-sm font-medium text-slate-700">
+      {label}
+      <input
+        type="text"
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-ink shadow-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:bg-slate-100"
+      />
     </label>
   );
 }

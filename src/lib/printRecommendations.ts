@@ -7,9 +7,9 @@ export function createPrintRecommendation(
   heightMm: number
 ): PrintRecommendation & { fileName: string; dimensions: string; modeLabel: string } {
   const modeLabel = conversionModeLabel(settings.conversionMode);
-  const widthMm = settings.conversionMode === "round_keychain" ? settings.keychainDiameterMm : settings.targetWidthMm;
+  const widthMm = settings.conversionMode === "round_keychain" || settings.conversionMode === "composite_medallion" ? settings.keychainDiameterMm : settings.targetWidthMm;
   const maxHeightMm =
-    settings.conversionMode === "round_keychain"
+    settings.conversionMode === "round_keychain" || settings.conversionMode === "composite_medallion"
       ? Math.max(settings.keychainBaseThicknessMm + maxReliefHeightAboveBase(settings), settings.keychainBaseThicknessMm + settings.outerRimHeightMm)
       : settings.maxHeightMm;
 
@@ -29,6 +29,10 @@ export function createPrintRecommendation(
 }
 
 function maxReliefHeightAboveBase(settings: ConversionSettings): number {
+  if (settings.conversionMode === "composite_medallion") {
+    return Math.max(settings.reliefDepthMm, settings.compositeTextReliefDepthMm);
+  }
+
   if (settings.conversionMode !== "round_keychain" || settings.reliefStyle !== "antique_medal") {
     return settings.reliefDepthMm;
   }
@@ -37,7 +41,7 @@ function maxReliefHeightAboveBase(settings: ConversionSettings): number {
 }
 
 function suggestedMaterial(settings: ConversionSettings): string {
-  if (settings.conversionMode === "round_keychain" && settings.reliefStyle === "antique_medal") {
+  if ((settings.conversionMode === "round_keychain" && settings.reliefStyle === "antique_medal") || settings.conversionMode === "composite_medallion") {
     return "PLA gris anthracite, gris metal ou filament effet metal";
   }
 
@@ -47,7 +51,7 @@ function suggestedMaterial(settings: ConversionSettings): string {
 function warningMessage(settings: ConversionSettings): string {
   const base = "Ouvrir le STL dans Bambu Studio, verifier l'echelle et l'orientation, slicer, puis generer le G-code uniquement apres verification.";
 
-  if (settings.conversionMode === "round_keychain" && settings.reliefStyle === "antique_medal") {
+  if ((settings.conversionMode === "round_keychain" && settings.reliefStyle === "antique_medal") || settings.conversionMode === "composite_medallion") {
     return `${base} Pour un effet medaille, tester une finition manuelle avec lavis noir dans les creux et brossage a sec argent. Une impression multicolore par hauteur peut aussi etre testee si disponible.`;
   }
 
@@ -57,6 +61,10 @@ function warningMessage(settings: ConversionSettings): string {
 export function conversionModeLabel(mode: ConversionMode): string {
   if (mode === "round_keychain") {
     return "Porte-cles rond / medaillon";
+  }
+
+  if (mode === "composite_medallion") {
+    return "Medaillon compose";
   }
 
   if (mode === "logo_plate") {
@@ -75,7 +83,7 @@ function suggestedOrientation(mode: ConversionMode): string {
     return "Debout ou a plat selon le rendu souhaite, a verifier dans le slicer.";
   }
 
-  if (mode === "round_keychain") {
+  if (mode === "round_keychain" || mode === "composite_medallion") {
     return "A plat sur la face inferieure, relief vers le haut. Verifier que l'oreille d'accroche et le trou restent propres apres slicing.";
   }
 

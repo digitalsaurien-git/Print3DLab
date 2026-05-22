@@ -7,7 +7,7 @@ Print3DLab est un prototype web local qui transforme une image 2D en modele 3D s
 - Import d'image PNG, JPG, JPEG ou WEBP.
 - Validation du format et de la taille.
 - Apercu de l'image source.
-- Modes de conversion : relief, plaque/logo extrude, lithophane simple, porte-cles rond / medaillon.
+- Modes de conversion : relief, plaque/logo extrude, lithophane simple, porte-cles rond / medaillon, medaillon compose.
 - Reglages de largeur, epaisseur maximale, profondeur, niveaux de gris et inversion.
 - Generation locale d'un STL ASCII.
 - Apercu 3D indicatif.
@@ -37,21 +37,41 @@ npm run build
 
 ## Mode IA experimental
 
-Print3DLab prepare une architecture de mode IA, mais aucun fournisseur externe n'est appele par defaut.
+Print3DLab prepare une architecture de mode IA. Le provider `local_mock` reste disponible comme fallback sans appel externe. Le provider experimental `openai_vision` peut analyser une image pour recommander des reglages, mais il ne genere pas de STL.
 
 Variables prevues :
 
 ```bash
-AI_3D_PROVIDER=local_mock
+AI_3D_PROVIDER=openai_vision
+OPENAI_API_KEY=
+OPENAI_VISION_MODEL=gpt-4.1-mini
+
+# Fallback local sans appel externe :
+# AI_3D_PROVIDER=local_mock
+
 MESHY_API_KEY=
 TRIPO_API_KEY=
 ```
 
 Le provider `local_mock` simule une analyse et retourne un diagnostic local. Il ne genere pas de modele 3D IA et n'envoie aucune image a un service externe.
 
+Le provider `openai_vision` utilise `OPENAI_API_KEY` uniquement cote serveur via `/api/ai3d/analyze`. Ne jamais creer de variable `NEXT_PUBLIC_OPENAI_API_KEY`. La cle ne doit pas etre stockee dans le navigateur, localStorage ou une base de donnees.
+
+Exemple de fichier `.env.local` pour tester OpenAI Vision :
+
+```bash
+AI_3D_PROVIDER=openai_vision
+OPENAI_API_KEY=sk-...
+OPENAI_VISION_MODEL=gpt-4.1-mini
+```
+
+Si `AI_3D_PROVIDER=openai_vision` est configure sans `OPENAI_API_KEY`, la route retourne `status: not_configured` et aucun appel OpenAI n'est effectue.
+
+L'image est envoyee a OpenAI uniquement apres clic explicite sur le bouton "Analyser avec IA". Ne pas envoyer d'image sensible. L'analyse retourne un diagnostic structure et des recommandations de parametres pour le mode porte-cles / medaillon : contour image, trou detecte, style de relief, profondeur, nettoyage du bruit et avertissements.
+
 Les providers futurs possibles sont `meshy`, `tripo` et `custom`, mais ils ne sont pas implementes dans cette version. Si un provider reel est active plus tard, les images pourront etre envoyees a ce fournisseur uniquement via une route serveur Next.js, jamais directement depuis le navigateur. Les cles API doivent rester cote serveur et ne doivent pas etre prefixees par `NEXT_PUBLIC`.
 
-Tout modele obtenu par IA devra toujours etre ouvert, verifie et slice dans Bambu Studio avant impression. Aucun G-code n'est genere par Print3DLab.
+OpenAI Vision ne produit pas de fichier 3D. Le moteur local Print3DLab reste responsable de la generation STL. Tout modele obtenu devra toujours etre ouvert, verifie et slice dans Bambu Studio avant impression. Aucun G-code n'est genere par Print3DLab.
 
 ## Parcours de test conseille
 
@@ -126,6 +146,31 @@ Limites du mode :
 - Si le materiel le permet, une impression multicolore par hauteur peut etre testee dans le slicer.
 - Les zones transparentes limitent le relief, mais la base circulaire reste pleine pour obtenir un porte-cles robuste.
 - Le STL doit toujours etre verifie dans Bambu Studio avant impression.
+
+## Mode medaillon compose
+
+Le mode `Medaillon compose` reconstruit un medaillon localement avec une base ronde, une oreille d'accroche, un trou, un rebord, un fond lisse et du texte haut/bas genere par l'application. L'image importee est utilisee uniquement comme motif central simplifie.
+
+Valeurs conseillees pour tester le medaillon Sauriana :
+
+- Diametre : 70 mm.
+- Epaisseur de base : 3 mm.
+- Texte haut : Sauriana.
+- Texte bas : behavior & more.
+- Taille du texte : 6 mm.
+- Relief texte : 1,8 mm.
+- Position texte haut : 72 %.
+- Position texte bas : 72 %.
+- Fond lisse : active.
+- Image centrale : active.
+- Relief maximum du motif central : 2 a 2,5 mm.
+
+Limites :
+
+- Le texte est rendu sur canvas puis converti en relief. Il est plus propre que le texte extrait depuis l'image, mais ce n'est pas une vraie typographie vectorielle 3D professionnelle.
+- Le motif central reste une simplification de l'image source pour limiter le bruit.
+- Le mode vise une base imprimable et propre, pas une reproduction parfaite de tous les details fins.
+- Le STL doit toujours etre verifie dans Bambu Studio avant slicing et impression.
 
 ## Securite et limites
 

@@ -36,6 +36,10 @@ export function imageToHeightField(
     return imageToRoundKeychainHeightField(image, settings);
   }
 
+  if (settings.conversionMode === "composite_medallion") {
+    return imageToCompositeMedallionHeightField(image, settings);
+  }
+
   const aspectRatio = image.height / image.width;
   const widthSegments = Math.min(MAX_SAMPLE_WIDTH, Math.max(24, Math.round(settings.targetWidthMm)));
   const heightSegments = Math.max(12, Math.round(widthSegments * aspectRatio));
@@ -98,6 +102,221 @@ export function imageToHeightField(
     highDetail: false,
     warnings: lowContrast ? ["Contraste faible detecte : le relief peut etre peu lisible."] : []
   };
+}
+
+function imageToCompositeMedallionHeightField(image: ImageBitmap, settings: ConversionSettings): HeightField {
+  const segments = 192;
+  const diameterMm = settings.keychainDiameterMm;
+  const radius = diameterMm / 2;
+  const baseThickness = Math.max(2.5, settings.keychainBaseThicknessMm);
+  const textRelief = Math.max(0.5, settings.compositeTextReliefDepthMm);
+  const centerRelief = Math.min(2.2, Math.max(0.6, settings.reliefDepthMm));
+  const rimWidthMm = Math.max(2, diameterMm * 0.045);
+  const rimHeight = baseThickness + Math.max(0.8, settings.outerRimHeightMm);
+  const maxModelHeight = baseThickness + Math.max(textRelief, centerRelief, settings.outerRimHeightMm);
+  const holeRadius = Math.max(1.8, settings.innerHoleDiameterMm / 2);
+  const bossRadius = Math.max(holeRadius + 2, settings.outerRingDiameterMm / 2);
+  const externalOverlapMm = Math.max(bossRadius * 0.38, 2.2);
+  const topExtraMm = Math.max(0, bossRadius * 2 - externalOverlapMm);
+  const fieldHeightMm = diameterMm + topExtraMm;
+  const topY = radius + topExtraMm;
+  const bottomY = -radius;
+  const holeCenterY = radius + bossRadius - externalOverlapMm;
+  const stepMm = diameterMm / (segments - 1);
+  const yStepMm = fieldHeightMm / (segments - 1);
+  const centerImageRadius = radius * 0.42;
+  const textMap = renderCompositeTextMap(settings, segments);
+  const centerMap = settings.compositeUseCenterImage ? renderCenterReliefMap(image, segments) : null;
+  const values: number[][] = [];
+  const mask: boolean[][] = [];
+
+  for (let y = 0; y < segments; y += 1) {
+    const valueRow: number[] = [];
+    const maskRow: boolean[] = [];
+
+    for (let x = 0; x < segments; x += 1) {
+      const px = -radius + x * stepMm;
+      const py = topY - y * yStepMm;
+      const distance = Math.hypot(px, py);
+      const holeDistance = Math.hypot(px, py - holeCenterY);
+      const insideDisk = distance <= radius;
+      const insideBoss = holeDistance <= bossRadius;
+      const insideHole = holeDistance <= holeRadius;
+      const insideShape = (insideDisk || insideBoss) && !insideHole;
+      const insideRim = insideDisk && distance >= radius - rimWidthMm;
+      let height = baseThickness;
+
+      if (insideRim || (insideBoss && !insideHole)) {
+        height = rimHeight;
+      }
+
+      if (insideDisk && settings.compositeSmoothBackground) {
+        height = Math.max(height, baseThickness);
+      }
+
+      const textAlpha = textMap[y][x];
+      if (insideDisk && textAlpha > 0.08) {
+        height = Math.max(height, baseThickness + textAlpha * textRelief);
+      }
+
+      if (centerMap && insideDisk && distance <= centerImageRadius && textAlpha < 0.1) {
+        const centerValue = centerMap[y][x];
+        if (centerValue > 0.08) {
+          height = Math.max(height, baseThickness + centerValue * centerRelief);
+        }
+      }
+
+      valueRow.push(Math.min(maxModelHeight, height));
+      maskRow.push(insideShape);
+    }
+
+    values.push(valueRow);
+    mask.push(maskRow);
+  }
+
+  return {
+    widthSegments: segments,
+    heightSegments: segments,
+    widthMm: diameterMm,
+    heightMm: fieldHeightMm,
+    minZ: 0,
+    maxZ: maxModelHeight,
+    values,
+    mask,
+    lowContrast: false,
+    highDetail: true,
+    warnings: [
+      "Mode medaillon compose : le texte est reconstruit localement en relief canvas, pas en typographie vectorielle 3D professionnelle.",
+      "Le motif central reste une simplification de l'image source pour limiter le bruit du STL.",
+      "Verifier le STL dans Bambu Studio avant slicing et impression."
+    ]
+  };
+}
+
+function renderCompositeTextMap(settings: ConversionSettings, segments: number): number[][] {
+  const canvas = document.createElement("canvas");
+  canvas.width = segments;
+  canvas.height = segments;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+
+  if (!context) {
+    throw new Error("Impossible de generer le texte du medaillon.");
+  }
+
+  context.clearRect(0, 0, segments, segments);
+  context.fillStyle = "white";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.font = `700 ${Math.max(12, Math.round(settings.compositeTextSizeMm * 2.7))}px Arial, sans-serif`;
+  drawArcText(context, settings.compositeTopText, segments / 2, segments / 2, (segments * settings.compositeTopTextRadiusPercent) / 200, -Math.PI * 0.82, -Math.PI * 0.18, false);
+  drawArcText(context, settings.compositeBottomText, segments / 2, segments / 2, (segments * settings.compositeBottomTextRadiusPercent) / 200, Math.PI * 0.18, Math.PI * 0.82, true);
+
+  const pixels = context.getImageData(0, 0, segments, segments).data;
+  const map: number[][] = [];
+
+  for (let y = 0; y < segments; y += 1) {
+    const row: number[] = [];
+    for (let x = 0; x < segments; x += 1) {
+      row.push(pixels[(y * segments + x) * 4 + 3] / 255);
+    }
+    map.push(row);
+  }
+
+  return dilateValues(map, 1);
+}
+
+function drawArcText(context: CanvasRenderingContext2D, text: string, centerX: number, centerY: number, radiusPx: number, startAngle: number, endAngle: number, reverse: boolean): void {
+  const letters = text.trim().split("");
+  if (letters.length === 0) return;
+
+  const total = Math.max(1, letters.length - 1);
+  const ordered = reverse ? [...letters].reverse() : letters;
+
+  ordered.forEach((letter, index) => {
+    const t = total === 0 ? 0.5 : index / total;
+    const angle = startAngle + (endAngle - startAngle) * t;
+    const x = centerX + Math.cos(angle) * radiusPx;
+    const y = centerY + Math.sin(angle) * radiusPx;
+
+    context.save();
+    context.translate(x, y);
+    context.rotate(angle + Math.PI / 2 + (reverse ? Math.PI : 0));
+    context.fillText(letter, 0, 0);
+    context.restore();
+  });
+}
+
+function renderCenterReliefMap(image: ImageBitmap, segments: number): number[][] {
+  const canvas = document.createElement("canvas");
+  canvas.width = segments;
+  canvas.height = segments;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+
+  if (!context) {
+    throw new Error("Impossible de lire l'image centrale.");
+  }
+
+  const size = Math.round(segments * 0.52);
+  const offset = Math.round((segments - size) / 2);
+  context.clearRect(0, 0, segments, segments);
+  context.drawImage(image, offset, offset, size, size);
+  const pixels = context.getImageData(0, 0, segments, segments).data;
+  const values: number[][] = [];
+  const alphas: number[][] = [];
+  let minLum = 1;
+  let maxLum = 0;
+
+  for (let y = 0; y < segments; y += 1) {
+    const row: number[] = [];
+    const alphaRow: number[] = [];
+    for (let x = 0; x < segments; x += 1) {
+      const index = (y * segments + x) * 4;
+      const alpha = pixels[index + 3] / 255;
+      const luminance = 0.2126 * (pixels[index] / 255) + 0.7152 * (pixels[index + 1] / 255) + 0.0722 * (pixels[index + 2] / 255);
+      row.push(luminance);
+      alphaRow.push(alpha);
+      if (alpha > 0.08) {
+        minLum = Math.min(minLum, luminance);
+        maxLum = Math.max(maxLum, luminance);
+      }
+    }
+    values.push(row);
+    alphas.push(alphaRow);
+  }
+
+  const range = Math.max(0.0001, maxLum - minLum);
+  let normalized = normalizeAndSmooth(values, alphas, minLum, range, 2);
+  normalized = edgeAwareSmooth(normalized, alphas, 0.2);
+
+  return normalized.map((row, y) =>
+    row.map((value, x) => {
+      const dx = x - segments / 2;
+      const dy = y - segments / 2;
+      if (Math.hypot(dx, dy) > segments * 0.26 || alphas[y][x] <= 0.08) return 0;
+      const contrasted = value > 0.52 ? Math.min(1, (value - 0.35) * 1.35) : 0;
+      return contrasted;
+    })
+  );
+}
+
+function dilateValues(values: number[][], passes: number): number[][] {
+  let current = values.map((row) => [...row]);
+
+  for (let pass = 0; pass < passes; pass += 1) {
+    current = current.map((row, y) =>
+      row.map((value, x) => {
+        let max = value;
+        for (let oy = -1; oy <= 1; oy += 1) {
+          for (let ox = -1; ox <= 1; ox += 1) {
+            max = Math.max(max, current[y + oy]?.[x + ox] ?? 0);
+          }
+        }
+        return max;
+      })
+    );
+  }
+
+  return current;
 }
 
 function imageToRoundKeychainHeightField(image: ImageBitmap, settings: ConversionSettings): HeightField {

@@ -1,4 +1,4 @@
-export type ConversionMode = "relief" | "logo_plate" | "lithophane" | "round_keychain";
+export type ConversionMode = "relief" | "logo_plate" | "lithophane" | "round_keychain" | "composite_medallion";
 export type PrintJobStatus = "idle" | "processing" | "success" | "error";
 export type KeychainHolePosition = "external_top" | "inside_medallion";
 export type ReliefDetail = "low" | "medium" | "high";
@@ -72,6 +72,14 @@ export type ConversionSettings = {
   smoothingPasses: number;
   flipReliefVertically: boolean;
   reliefDetail: ReliefDetail;
+  compositeTopText: string;
+  compositeBottomText: string;
+  compositeTextSizeMm: number;
+  compositeTextReliefDepthMm: number;
+  compositeTopTextRadiusPercent: number;
+  compositeBottomTextRadiusPercent: number;
+  compositeSmoothBackground: boolean;
+  compositeUseCenterImage: boolean;
 };
 
 export type HeightField = {
